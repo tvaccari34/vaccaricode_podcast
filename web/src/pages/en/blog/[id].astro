@@ -2,20 +2,25 @@
 import Base from "../../../layouts/Base.astro";
 import PostArticle from "../../../components/PostArticle.astro";
 import { getPublishedPosts } from "../../../lib/db.js";
+import { withAlternates } from "../../../lib/alternates.js";
 import { plainExcerpt } from "../../../lib/seo.js";
 
 export async function getStaticPaths() {
   const posts = await getPublishedPosts("en");
-  return posts.map((post) => ({ params: { id: post.topic_id }, props: { post } }));
+  const translations = await getPublishedPosts("pt-BR");
+  return withAlternates(posts, translations, "/blog").map(({ item: post, alt }) => ({
+    params: { id: post.topic_id },
+    props: { post, alt },
+  }));
 }
 
-const { post } = Astro.props;
+const { post, alt } = Astro.props;
 const lang = "en";
 const description = plainExcerpt(post.body);
 const publishedTime = new Date(post.updated_at).toISOString();
 ---
 
-<Base title={post.title} lang={lang} alt={`/blog/${post.topic_id}`}
+<Base title={post.title} lang={lang} alt={alt}
       description={description} ogType="article" articleType="BlogPosting" publishedTime={publishedTime}>
   <PostArticle post={post} lang={lang} />
 </Base>
