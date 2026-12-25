@@ -40,8 +40,16 @@ The codebase SHALL NOT contain an ElevenLabs provider, `ELEVENLABS_*` settings o
 `NARRATION_SECONDARY_ENABLED=true` SHALL queue narration jobs for secondary-language episodes under every provider, including `local`, and the home worker SHALL narrate them in the secondary-language voice.
 
 #### Scenario: English auto-narration with the local provider
-- **WHEN** `NARRATION_PROVIDER=local`, `NARRATION_SECONDARY_ENABLED=true` and the podcast drafts of a bilingual post are approved
-- **THEN** two narration jobs are queued, one per language, and each is claimable by the home worker with its own `language`
+- **WHEN** `NARRATION_PROVIDER=local`, `NARRATION_SECONDARY_ENABLED=true` and a bilingual post is generated
+- **THEN** two narration jobs are queued, one per language, and each is claimable by the home worker with its own `language`, before anyone reviews the drafts
+
+#### Scenario: Custom provider waits for approval
+- **WHEN** `NARRATION_PROVIDER=custom` and a post is generated
+- **THEN** no narration job is queued until its podcast draft is approved
+
+#### Scenario: Approving an already narrated episode
+- **WHEN** a podcast draft whose episode already has audio is approved
+- **THEN** no new narration job is queued
 
 #### Scenario: Dashboard narration controls for the secondary language
 - **WHEN** `NARRATION_SECONDARY_ENABLED=true`

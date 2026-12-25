@@ -33,9 +33,17 @@ def assert_publishable(status: str) -> None:
 
 
 # ── Narration policy ────────────────────────────────────────────────────────
-# Narration is enqueued when a podcast draft is APPROVED, not when it is generated. Generating
-# audio up front spent the whole TTS quota on drafts that were never reviewed (83 topics queued vs
-# 22 published), so the expensive step now waits for a human yes.
+# With the home worker (``local``) synthesis is free, so a podcast is narrated as soon as it is
+# GENERATED and the reviewer approves by listening. A ``custom`` TTS may bill per character, and
+# narrating drafts nobody approves once spent a whole monthly quota, so there audio waits for
+# APPROVAL. Approval also queues audio that is still missing, whatever the provider.
+def should_narrate_on_generation(
+    *, provider: str, language: str, primary_language: str, secondary_enabled: bool
+) -> bool:
+    """Whether a freshly generated podcast draft should queue narration before review."""
+    return provider == "local" and (language == primary_language or secondary_enabled)
+
+
 def should_narrate_on_approval(
     *,
     channel: str,

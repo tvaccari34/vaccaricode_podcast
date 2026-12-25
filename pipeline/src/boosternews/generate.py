@@ -17,6 +17,7 @@ from . import repository as repo
 from .config import get_settings
 from .db import get_conn
 from .llm import generate as llm_generate
+from .review import should_narrate_on_generation
 from .utm import with_utm
 from .prompts import (
     AUTHOR_PROFILE_BLOCK,
@@ -251,24 +252,32 @@ def _persist_language(
 ) -> dict:
     """Persist one language's drafts + episode.
 
-    Narration is NOT queued here: audio is synthesized when a podcast draft is approved (see
-    ``repository.record_review``), so TTS spend follows editorial decisions instead of preceding
-    them.
+    With the home worker, narration is queued here so the audio is ready to listen to at review
+    time; otherwise it waits for approval (see ``review.should_narrate_on_generation``).
     """
+    s = get_settings()
     blog_id = repo.upsert_draft(conn, topic_id, "blog", title, blog_md, meta, language)
     news_id = repo.upsert_draft(conn, topic_id, "newsletter", title, blurb, meta, language)
     pod_id = repo.upsert_draft(conn, topic_id, "podcast", title, script, meta, language)
     episode_id = repo.upsert_episode(
         conn, topic_id, pod_id, title, script, show_notes, language, voice_id
     )
+    if should_narrate_on_generation(
+        provider=s.narration_provider,
+        language=language,
+        primary_language=s.primary_language_code,
+        secondary_enabled=s.narration_secondary_enabled,
+    ):
+        # Also drops audio/jobs left from a previous version of the script when regenerating.
+        repo.update_script_and_renarrate(conn, episode_id, script)
     return {"blog": blog_id, "newsletter": news_id, "podcast": pod_id, "episode": episode_id}
 
 
 def generate_for_topic(topic_id: str, *, gen=llm_generate) -> dict:
     """Generate all formats for a topic (primary + secondary language), persist, mark 'drafted'.
 
-    Both languages get a script but NO narration job: audio is queued when a podcast draft is
-    approved. The secondary-language (English) mirror is a translation of the pt-BR output.
+    The secondary-language (English) mirror is a translation of the pt-BR output. Narration is
+    queued per language by ``_persist_language``.
     """
     s = get_settings()
     topic = repo.get_topic(topic_id)
@@ -300,7 +309,7 @@ def generate_for_topic(topic_id: str, *, gen=llm_generate) -> dict:
     )
     pt_show_notes = append_subscribe_cta(_show_notes(blurb, sources, s.sources_heading), pt_pod_cta)
 
-    # Secondary-language (English) mirror via translation — no narration.
+    # Secondary-language (English) mirror via translation.
     en = None
     if s.secondary_language:
         log.info("translating topic %s to %s", topic_id, s.secondary_language)

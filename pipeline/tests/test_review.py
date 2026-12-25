@@ -11,6 +11,7 @@ from boosternews.review import (
     decision_to_status,
     episode_audio_ready,
     should_narrate_on_approval,
+    should_narrate_on_generation,
 )
 
 
@@ -67,14 +68,60 @@ def test_secondary_language_needs_the_flag():
     assert _narrate(language="en", secondary_enabled=True) is True
 
 
-def test_generation_no_longer_narrates():
-    """Regression guard: generate must not queue narration (it burned the TTS quota on drafts)."""
-    import inspect
+# ── Narration-on-generation policy ──────────────────────────────────────────
+@pytest.mark.parametrize(
+    ("provider", "language", "secondary", "expected"),
+    [
+        ("local", "pt-BR", False, True),
+        ("local", "en", True, True),
+        ("local", "en", False, False),
+        ("custom", "pt-BR", True, False),  # may bill per character: wait for approval
+        ("custom", "en", True, False),
+    ],
+)
+def test_narrates_on_generation_only_with_home_worker(provider, language, secondary, expected):
+    assert (
+        should_narrate_on_generation(
+            provider=provider,
+            language=language,
+            primary_language="pt-BR",
+            secondary_enabled=secondary,
+        )
+        is expected
+    )
+
+
+@pytest.mark.parametrize(("provider", "queued"), [("local", ["ep-1"]), ("custom", [])])
+def test_persisting_a_generated_draft_queues_narration(monkeypatch, provider, queued):
+    from types import SimpleNamespace
 
     from boosternews import generate
 
-    src = inspect.getsource(generate)
-    assert "enqueue_narration" not in src
+    calls = []
+    settings = SimpleNamespace(
+        narration_provider=provider,
+        primary_language_code="pt-BR",
+        narration_secondary_enabled=True,
+    )
+    monkeypatch.setattr(generate, "get_settings", lambda: settings)
+    monkeypatch.setattr(generate.repo, "upsert_draft", lambda *a: "draft-1")
+    monkeypatch.setattr(generate.repo, "upsert_episode", lambda *a: "ep-1")
+    monkeypatch.setattr(
+        generate.repo, "update_script_and_renarrate", lambda conn, ep, script: calls.append(ep)
+    )
+    generate._persist_language(
+        None,
+        topic_id="t",
+        language="pt-BR",
+        title="T",
+        blog_md="b",
+        blurb="n",
+        script="s",
+        show_notes="sn",
+        meta={},
+        voice_id="tiago",
+    )
+    assert calls == queued
 
 
 # ── Audio gate ──────────────────────────────────────────────────────────────

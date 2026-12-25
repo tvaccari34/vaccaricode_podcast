@@ -490,8 +490,8 @@ def record_review(
 ) -> None:
     """Record a per-channel review decision, apply the status transition, and queue narration.
 
-    Approving a podcast draft is what triggers narration (see ``review.should_narrate_on_approval``)
-    — generation deliberately leaves episodes audio-less so TTS spend follows editorial decisions.
+    Approving a podcast draft queues narration if its audio is still missing (see
+    ``review.should_narrate_on_approval``); with the home worker it was already queued at generation.
 
     Pass ``narrate=False`` when the caller supplies the audio itself (the dashboard's manual-episode
     form, where an uploaded MP3 wins over narration) — otherwise approving would queue TTS for an
@@ -536,8 +536,7 @@ def record_review(
                 (episode_id,),
             )
 
-    # Approval is what pays for audio: queue narration now, unless this episode already has some
-    # (re-approving a narrated episode must not re-spend the TTS quota).
+    # Queue narration now, unless this episode already has audio (or an active job).
     if episode and narrate and should_narrate_on_approval(
         channel=channel,
         decision=decision,
@@ -810,24 +809,39 @@ def list_narration_jobs(limit: int = 20) -> list[dict]:
 
 
 def episodes_needing_narration() -> list[tuple[str, str, str]]:
-    """APPROVED episodes with a script but no audio and no active job.
+    """Episodes with a script but no audio and no active job: (episode_id, voice_id, script).
 
-    Returns (episode_id, voice_id, script). Scoped to approved/published podcast drafts on purpose:
-    an unreviewed draft must not be narrated, or a backfill re-spends the whole TTS quota on content
-    nobody decided to ship.
+    Approved/published podcast drafts always qualify. Generated drafts still awaiting review
+    qualify only where generation would narrate them (``review.should_narrate_on_generation``).
     """
+    from .config import get_settings
     from .db import get_conn
+    from .review import should_narrate_on_generation
+
+    s = get_settings()
 
     with get_conn(autocommit=True) as conn, conn.cursor() as cur:
         cur.execute(
-            "SELECT e.id, COALESCE(e.voice_id, ''), e.script FROM episodes e "
+            "SELECT e.id, COALESCE(e.voice_id, ''), e.script, e.language, d.status "
+            "FROM episodes e JOIN topics t ON t.id = e.topic_id "
             "JOIN drafts d ON d.topic_id = e.topic_id AND d.language = e.language "
             "                AND d.channel = 'podcast' "
-            "WHERE e.audio_url IS NULL AND d.status IN ('approved', 'published') "
+            "WHERE e.audio_url IS NULL AND (d.status IN ('approved', 'published') "
+            "     OR (d.status = 'pending_review' AND t.origin <> 'manual')) "
             "AND NOT EXISTS (SELECT 1 FROM narration_jobs n "
             "                WHERE n.episode_id = e.id AND n.status IN ('queued', 'claimed', 'completed'))"
         )
-        return [(str(r[0]), r[1], r[2]) for r in cur.fetchall()]
+        return [
+            (str(r[0]), r[1], r[2])
+            for r in cur.fetchall()
+            if r[4] != "pending_review"
+            or should_narrate_on_generation(
+                provider=s.narration_provider,
+                language=r[3],
+                primary_language=s.primary_language_code,
+                secondary_enabled=s.narration_secondary_enabled,
+            )
+        ]
 
 
 def list_publications(limit: int = 20) -> list[dict]:

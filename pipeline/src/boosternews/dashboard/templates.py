@@ -175,7 +175,7 @@ INDEX = """
                 <audio controls preload="none" src="{{ L.episode.audio_url }}"></audio>
               {% elif manual and L.episode %}
                 {% if secondary_narration %}
-                <p class="muted">Narrated by the home GPU worker once approved. Or download the script, record it, and upload the MP3:</p>
+                <p class="muted">Audio is generated automatically by the home GPU worker — refresh in a few minutes. Or download the script, record it, and upload the MP3:</p>
                 {% else %}
                 <p class="muted">No auto-narration for {{ lang }}. Download the script, record it, and upload the MP3:</p>
                 {% endif %}
@@ -187,7 +187,7 @@ INDEX = """
                   <button class="approve" type="submit">Enviar áudio</button>
                 </form>
               {% else %}
-                <p class="muted">audio being produced by the sound-worker — edit the script &amp; re-narrate in the Episodes section above</p>
+                <p class="muted">Audio is generated automatically by the home GPU worker — refresh in a few minutes. To change it, edit the script &amp; re-narrate in the Episodes section above</p>
               {% endif %}
             {% endif %}
             <details><summary>view {{ ch }}</summary><pre>{{ d.body }}</pre></details>

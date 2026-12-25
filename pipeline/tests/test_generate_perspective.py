@@ -132,6 +132,7 @@ def test_generate_for_topic_uses_profile_in_system(monkeypatch, tmp_path):
     monkeypatch.setattr(gen_mod, "get_conn", lambda *a, **k: _Ctx())
     monkeypatch.setattr(gen_mod.repo, "upsert_draft", lambda *a, **k: "d")
     monkeypatch.setattr(gen_mod.repo, "upsert_episode", lambda *a, **k: "e")
+    monkeypatch.setattr(gen_mod.repo, "update_script_and_renarrate", lambda *a, **k: "j")
     monkeypatch.setattr(gen_mod.repo, "set_topic_status", lambda *a, **k: None)
 
     gen_mod.generate_for_topic("t-1", gen=fake_gen)
